@@ -3,6 +3,8 @@ package id.praytimer.app
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
@@ -14,14 +16,18 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -30,6 +36,7 @@ import id.praytimer.app.data.JadwalRepository
 import id.praytimer.app.data.LocationContextFactory
 import id.praytimer.app.data.Prefs
 import id.praytimer.app.data.RegionLoader
+import id.praytimer.app.data.UpdateRepository
 import id.praytimer.app.domain.DaySchedule
 import id.praytimer.app.domain.Region
 import id.praytimer.app.reminder.AlarmReceiver
@@ -42,6 +49,7 @@ import id.praytimer.app.ui.LokasiScreen
 import id.praytimer.app.ui.PengaturanScreen
 import id.praytimer.app.ui.PetaPickerScreen
 import id.praytimer.app.ui.PrayTimerTheme
+import id.praytimer.app.ui.UpdateController
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -77,6 +85,8 @@ private fun AppRoot() {
     val context = LocalContext.current
     val prefs = remember { Prefs(context) }
     val repo = remember { JadwalRepository(context) }
+    val updateController = remember { UpdateController(UpdateRepository(context), prefs) }
+    val composeScope = rememberCoroutineScope()
 
     var refreshKey by remember { mutableIntStateOf(0) }
     var loadTrigger by remember { mutableIntStateOf(0) }
@@ -103,6 +113,8 @@ private fun AppRoot() {
 
     LaunchedEffect(Unit) {
         regions = withContext(Dispatchers.IO) { RegionLoader.load(context) }
+        updateController.restoreCached(context)
+        updateController.check(composeScope, force = false)
     }
 
     // Ticking clock for the countdown (1s).
@@ -200,6 +212,9 @@ private fun AppRoot() {
                     loading = loadingToday,
                     hasLocation = prefs.hasLocation,
                     exactAllowed = AlarmScheduler.canScheduleExact(context),
+                    updateStatus = updateController.status,
+                    onDownloadUpdate = { updateController.downloadAndInstall(composeScope, context) },
+                    onViewUpdate = { updateController.openReleasePage(context) },
                     onGoLocation = { tab = Tab.LOKASI },
                     onGoJadwal = { tab = Tab.JADWAL }
                 )
@@ -244,10 +259,47 @@ private fun AppRoot() {
                     prefs = prefs,
                     loc = loc,
                     repo = repo,
+                    updateController = updateController,
                     onChanged = onSettingsChanged
                 )
             }
         }
+        }
+
+        if (updateController.downloading) {
+            val progress = updateController.downloadProgress
+            AlertDialog(
+                onDismissRequest = { updateController.cancelDownload() },
+                title = { Text("Mengunduh pembaruan") },
+                text = {
+                    Column {
+                        if (progress != null) {
+                            LinearProgressIndicator(
+                                progress = { progress },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Text("${(progress * 100).toInt()}%")
+                        } else {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+                },
+                confirmButton = {},
+                dismissButton = {
+                    TextButton(onClick = { updateController.cancelDownload() }) { Text("Batal") }
+                }
+            )
+        }
+
+        updateController.downloadMessage?.let { message ->
+            AlertDialog(
+                onDismissRequest = { updateController.dismissMessage() },
+                title = { Text("Pembaruan") },
+                text = { Text(message) },
+                confirmButton = {
+                    TextButton(onClick = { updateController.dismissMessage() }) { Text("OK") }
+                }
+            )
         }
     }
 }

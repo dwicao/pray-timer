@@ -56,6 +56,7 @@ fun PengaturanScreen(
     prefs: Prefs,
     loc: LocationContext?,
     repo: JadwalRepository,
+    updateController: UpdateController,
     onChanged: () -> Unit
 ) {
     val context = LocalContext.current
@@ -285,6 +286,41 @@ fun PengaturanScreen(
                 runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "-"
             }
             Text("Waktu Salat $version", style = MaterialTheme.typography.titleSmall)
+            Spacer(Modifier.height(8.dp))
+            Text("Pembaruan aplikasi", style = MaterialTheme.typography.titleSmall)
+            val updateStatus = updateController.status
+            val updateStatusText = when (updateStatus) {
+                is id.praytimer.app.domain.UpdateStatus.Checking -> "Memeriksa pembaruan…"
+                is id.praytimer.app.domain.UpdateStatus.Available ->
+                    "Versi ${updateStatus.release.versionName} tersedia."
+                is id.praytimer.app.domain.UpdateStatus.UpToDate -> "Aplikasi sudah versi terbaru."
+                is id.praytimer.app.domain.UpdateStatus.Failed -> updateStatus.message
+                else -> if (prefs.lastUpdateCheckAt > 0L) "Terakhir diperiksa otomatis." else "Belum pernah diperiksa."
+            }
+            Text(
+                updateStatusText,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (updateStatus is id.praytimer.app.domain.UpdateStatus.Failed) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
+            )
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = { updateController.check(scope, force = true) },
+                    enabled = updateStatus !is id.praytimer.app.domain.UpdateStatus.Checking && !updateController.downloading
+                ) { Text("Periksa Pembaruan") }
+                if (updateStatus is id.praytimer.app.domain.UpdateStatus.Available) {
+                    OutlinedButton(onClick = { updateController.openReleasePage(context) }) {
+                        Text("Lihat Perubahan")
+                    }
+                    Button(onClick = { updateController.downloadAndInstall(scope, context) }) {
+                        Text("Unduh & Pasang")
+                    }
+                }
+            }
             Text(
                 "Jadwal utama: Kementerian Agama RI (Bimas Islam) via MyQuran API. Koordinat wilayah: dataset administratif Indonesia (open-admin-data). Pembanding: Aladhan API metode Kemenag. Kalender Hijriah memakai tabel hisab sipil dan dapat berbeda ±1 hari dari rukyat resmi. Selalu verifikasi dengan jadwal masjid setempat.",
                 style = MaterialTheme.typography.bodyMedium

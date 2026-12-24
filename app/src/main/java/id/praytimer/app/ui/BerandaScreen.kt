@@ -62,6 +62,9 @@ fun BerandaScreen(
     loading: Boolean,
     hasLocation: Boolean,
     exactAllowed: Boolean,
+    updateStatus: id.praytimer.app.domain.UpdateStatus,
+    onDownloadUpdate: () -> Unit,
+    onViewUpdate: () -> Unit,
     onGoLocation: () -> Unit,
     onGoJadwal: () -> Unit
 ) {
@@ -127,6 +130,34 @@ fun BerandaScreen(
                                     })
                                 }
                         }) { Text("Aktifkan Izin Alarm") }
+                    }
+                }
+            }
+        }
+
+        if (updateStatus is id.praytimer.app.domain.UpdateStatus.Available) {
+            item {
+                Card(
+                    Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+                ) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text(
+                            "Pembaruan versi ${updateStatus.release.versionName} tersedia",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            "Unduh APK resmi dari GitHub Releases untuk memperbarui aplikasi.",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Row(
+                            Modifier.padding(top = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            TextButton(onClick = onViewUpdate) { Text("Lihat Perubahan") }
+                            Button(onClick = onDownloadUpdate) { Text("Unduh & Pasang") }
+                        }
                     }
                 }
             }
