@@ -7,7 +7,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
-import java.util.zip.GZIPInputStream
 
 class DesaIndexTest {
 
@@ -16,14 +15,12 @@ class DesaIndexTest {
 
     private fun bundledText(): String {
         val candidates = listOf(
-            File("src/main/assets/desa.json.gz"),
-            File("app/src/main/assets/desa.json.gz")
+            File("src/main/assets/desa.json"),
+            File("app/src/main/assets/desa.json")
         )
         val file = candidates.firstOrNull { it.exists() }
-            ?: error("desa.json.gz asset not found from ${File("").absolutePath}")
-        return file.inputStream().use { raw ->
-            GZIPInputStream(raw).bufferedReader().use { it.readText() }
-        }
+            ?: error("desa.json asset not found from ${File("").absolutePath}")
+        return file.readText()
     }
 
     @Test

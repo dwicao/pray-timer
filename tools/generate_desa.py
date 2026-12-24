@@ -2,7 +2,9 @@
 """Generate assets/desa.json.gz from the open-admin-data village dataset.
 
 Downloads the per-province village files (34 files, ~101 MB raw nested
-JSON), strips them to a compact index, and writes a gzipped asset:
+JSON), strips them to a compact index, and writes a plain JSON asset
+(stored un-gzipped on purpose: AAPT strips `.gz` asset suffixes at
+packaging time, which made the asset unopenable by name on device):
 
     {"districts": ["<kecamatan name>", ...],
      "regencies": [{"n": "<kabupaten name>", "r": <regionIdx|-1>, "tz": "..."}],
@@ -18,7 +20,6 @@ Re-running is incremental: downloaded province files are cached in
 `.desa-cache/` next to the repo root.
 """
 
-import gzip
 import json
 import re
 import sys
@@ -27,7 +28,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 CACHE = ROOT / ".desa-cache"
-OUT = ROOT / "app" / "src" / "main" / "assets" / "desa.json.gz"
+OUT = ROOT / "app" / "src" / "main" / "assets" / "desa.json"
 REGIONS = ROOT / "app" / "src" / "main" / "assets" / "regions.json"
 TREE_URL = (
     "https://api.github.com/repos/open-admin-data/"
@@ -138,7 +139,7 @@ def main() -> int:
         ensure_ascii=False,
         separators=(",", ":"),
     ).encode("utf-8")
-    OUT.write_bytes(gzip.compress(payload, compresslevel=9, mtime=0))
+    OUT.write_bytes(payload)
 
     total = len(villages)
     matched = sum(1 for r in regency_list if r["r"] >= 0)
@@ -147,7 +148,7 @@ def main() -> int:
     print(f"districts (per-regency): {len(district_names)}")
     print(f"regencies: {len(regency_list)} matched {matched}; villages in matched: {matched_v}/{total}")
     print(f"raw json: {len(payload) / 1e6:.2f} MB")
-    print(f"gz asset: {OUT.stat().st_size / 1e6:.2f} MB -> {OUT}")
+    print(f"json asset: {OUT.stat().st_size / 1e6:.2f} MB -> {OUT}")
     print("sample:", villages[:2])
     return 0
 
