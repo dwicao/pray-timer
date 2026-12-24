@@ -53,13 +53,13 @@ jobs:
           path: |
             ~/.cargo/bin/cargo-ndk
             ~/.cargo/bin/uniffi-bindgen
-          key: cargo-tools-ndk3-uniffi028-v1
+          key: cargo-tools-ndk3-uniffi028-v2
 
       - name: Install cargo-ndk and uniffi-bindgen
         if: steps.cargo-tool-cache.outputs.cache-hit != 'true'
         run: |
           cargo install cargo-ndk --locked
-          cargo install uniffi_bindgen_cli --version "^0.28.0" --locked
+          cargo install uniffi --version "=0.28.3" --features cli --locked
 
       - name: Add cargo bin to PATH
         run: echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
