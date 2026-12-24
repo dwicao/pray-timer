@@ -92,7 +92,7 @@ pub fn calculate_month(
     let mut out = Vec::new();
     let coords = Coordinates::new(lat, lon);
     for day in 1..=days_in_month(year, month) {
-        let Some(date) = NaiveDate::from_ymd_opt(year, month, day) else {
+        let Some(date) = NaiveDate::from_ymd_opt(year, month as u32, day as u32) else {
             continue;
         };
         let params = make_params(hanafi_asr, fajr_angle, isha_angle);
