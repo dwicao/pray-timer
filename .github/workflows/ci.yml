@@ -74,12 +74,13 @@ jobs:
           find ../../app/src/main/jniLibs -name "*.so" | sort
 
       - name: Generate UniFFI Kotlin bindings
+        working-directory: rust/praycore
         run: |
-          cargo run --manifest-path rust/praycore/Cargo.toml --bin uniffi-bindgen -- generate \
-            --library rust/praycore/target/aarch64-linux-android/release/libpraycore.so \
+          cargo run --bin uniffi-bindgen -- generate \
+            --library target/aarch64-linux-android/release/libpraycore.so \
             --language kotlin \
-            --out-dir app/src/main/java
-          find app/src/main/java/id/praytimer/app/uniffi -type f | sort
+            --out-dir ../../app/src/main/java
+          find ../../app/src/main/java/id/praytimer/app/uniffi -type f | sort
 
       - name: Generate Gradle wrapper (CI-side; not committed)
         run: |
