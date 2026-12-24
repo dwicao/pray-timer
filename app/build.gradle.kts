@@ -14,8 +14,8 @@ android {
         applicationId = "id.praytimer.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // The Rust core (.so built by CI via cargo-ndk) ships for real
@@ -81,6 +81,9 @@ dependencies {
     // Home-screen widget (next prayer).
     implementation("androidx.glance:glance-appwidget:1.1.1")
     implementation("androidx.glance:glance-material3:1.1.1")
+
+    // OpenStreetMap map picker (tap to pick precise coordinates).
+    implementation("org.osmdroid:osmdroid-android:6.1.20")
 
     // UniFFI Kotlin bindings call the Rust core through JNA.
     implementation("net.java.dev.jna:jna:5.14.0@aar")

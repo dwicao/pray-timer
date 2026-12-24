@@ -6,6 +6,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LocationOn
@@ -35,9 +36,11 @@ import id.praytimer.app.reminder.AlarmReceiver
 import id.praytimer.app.reminder.AlarmScheduler
 import id.praytimer.app.ui.BerandaScreen
 import id.praytimer.app.ui.JadwalScreen
+import id.praytimer.app.ui.KalenderScreen
 import id.praytimer.app.ui.KiblatScreen
 import id.praytimer.app.ui.LokasiScreen
 import id.praytimer.app.ui.PengaturanScreen
+import id.praytimer.app.ui.PetaPickerScreen
 import id.praytimer.app.ui.PrayTimerTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -50,6 +53,7 @@ import java.time.ZoneId
 private enum class Tab(val label: String) {
     BERANDA("Beranda"),
     JADWAL("Jadwal"),
+    KALENDER("Kalender"),
     LOKASI("Lokasi"),
     KIBLAT("Kiblat"),
     PENGATURAN("Pengaturan")
@@ -77,6 +81,7 @@ private fun AppRoot() {
     var refreshKey by remember { mutableIntStateOf(0) }
     var loadTrigger by remember { mutableIntStateOf(0) }
     var forceNext by remember { mutableStateOf(false) }
+    var showMap by remember { mutableStateOf(false) }
     var tab by remember { mutableStateOf(if (prefs.hasLocation) Tab.BERANDA else Tab.LOKASI) }
     var regions by remember { mutableStateOf<List<Region>>(emptyList()) }
     var loadingToday by remember { mutableStateOf(true) }
@@ -138,6 +143,23 @@ private fun AppRoot() {
     }
 
     PrayTimerTheme(themeMode = themeMode) {
+        if (showMap) {
+            PetaPickerScreen(
+                initialLat = prefs.manualLat ?: prefs.gpsLat ?: prefs.regionLat ?: -6.2087634,
+                initialLng = prefs.manualLng ?: prefs.gpsLng ?: prefs.regionLng ?: 106.845599,
+                initialTz = prefs.manualTz,
+                onClose = { showMap = false },
+                onSave = { lat, lng, tz ->
+                    prefs.manualLat = lat
+                    prefs.manualLng = lng
+                    prefs.manualTz = tz
+                    prefs.mode = "manual"
+                    showMap = false
+                    onSettingsChanged()
+                }
+            )
+        } else {
+
         Scaffold(
             bottomBar = {
                 NavigationBar {
@@ -150,6 +172,7 @@ private fun AppRoot() {
                                     imageVector = when (t) {
                                         Tab.BERANDA -> Icons.Filled.Home
                                         Tab.JADWAL -> Icons.Filled.CalendarMonth
+                                        Tab.KALENDER -> Icons.Filled.DateRange
                                         Tab.LOKASI -> Icons.Filled.LocationOn
                                         Tab.KIBLAT -> Icons.Filled.Explore
                                         Tab.PENGATURAN -> Icons.Filled.Settings
@@ -201,7 +224,15 @@ private fun AppRoot() {
                     prefs = prefs,
                     regions = regions,
                     loc = loc,
+                    onOpenMap = { showMap = true },
                     onChanged = onSettingsChanged
+                )
+                Tab.KALENDER -> KalenderScreen(
+                    modifier = modifier,
+                    loc = loc,
+                    repo = repo,
+                    hanafiAsr = prefs.hanafiAsr,
+                    offsets = offsets
                 )
                 Tab.KIBLAT -> KiblatScreen(
                     modifier = modifier,
@@ -216,6 +247,7 @@ private fun AppRoot() {
                     onChanged = onSettingsChanged
                 )
             }
+        }
         }
     }
 }
