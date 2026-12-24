@@ -10,6 +10,7 @@ import android.os.CancellationSignal
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,13 +20,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,11 +42,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
+import id.praytimer.app.data.DesaLoader
 import id.praytimer.app.data.LocationContext
 import id.praytimer.app.data.Prefs
+import id.praytimer.app.domain.Desa
+import id.praytimer.app.domain.DesaSearch
 import id.praytimer.app.domain.Region
 import id.praytimer.app.domain.RegionSearch
 import id.praytimer.app.domain.Waktu
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.util.Locale
 import java.util.concurrent.Executors
 
@@ -59,9 +69,9 @@ fun LokasiScreen(
     prefs: Prefs,
     regions: List<Region>,
     loc: LocationContext?,
+    onOpenMap: () -> Unit,
     onChanged: () -> Unit
 ) {
-    val context = LocalContext.current
     var mode by remember(prefs.mode) { mutableStateOf(prefs.mode) }
 
     Column(modifier.padding(horizontal = 16.dp)) {
@@ -82,7 +92,6 @@ fun LokasiScreen(
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
-                val coords = listOfNotNull(loc?.lat, loc?.lng)
                 if (loc?.lat != null && loc?.lng != null) {
                     Text(
                         "${fmtCoord(loc.lat!!)}, ${fmtCoord(loc.lng!!)} • ${loc.tz}",
@@ -93,9 +102,15 @@ fun LokasiScreen(
         }
         Spacer(Modifier.height(12.dp))
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.horizontalScroll(rememberScrollState())
+        ) {
             ModeChip("Kabupaten/Kota", mode == "region") {
                 mode = "region"; prefs.mode = "region"; onChanged()
+            }
+            ModeChip("Desa", mode == "desa") {
+                mode = "desa"; prefs.mode = "desa"; onChanged()
             }
             ModeChip("Koordinat", mode == "manual") {
                 mode = "manual"; prefs.mode = "manual"; onChanged()
@@ -107,8 +122,9 @@ fun LokasiScreen(
         Spacer(Modifier.height(12.dp))
 
         when (mode) {
-            "manual" -> ManualCoordinates(prefs, onChanged)
+            "manual" -> ManualCoordinates(prefs, onOpenMap, onChanged)
             "gps" -> GpsMode(prefs, regions, onChanged)
+            "desa" -> DesaMode(prefs, regions, onChanged)
             else -> RegionMode(prefs, regions, onChanged)
         }
     }
@@ -120,6 +136,40 @@ private fun fmtCoord(v: Double): String = String.format(Locale.US, "%.4f", v)
 private fun ModeChip(label: String, selected: Boolean, onClick: () -> Unit) {
     FilterChip(selected = selected, onClick = onClick, label = { Text(label) })
 }
+
+// ---- Shared GPS helper (also used by the map picker) ------------------------
+
+internal fun hasGpsPermission(context: Context): Boolean =
+    ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+internal fun fetchGpsLocation(
+    context: Context,
+    onLocation: (Location) -> Unit,
+    onFail: () -> Unit
+) {
+    val lm = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+    val executor = Executors.newSingleThreadExecutor()
+    fun request(provider: String, fallback: Boolean) {
+        runCatching {
+            LocationManagerCompat.getCurrentLocation(
+                lm, provider, CancellationSignal(),
+                { r -> r.run() }
+            ) { location ->
+                if (location != null) {
+                    onLocation(location)
+                } else if (fallback) {
+                    request(LocationManager.NETWORK_PROVIDER, fallback = false)
+                } else {
+                    onFail()
+                }
+            }
+        }.onFailure { if (fallback) request(LocationManager.NETWORK_PROVIDER, false) else onFail() }
+    }
+    request(LocationManager.GPS_PROVIDER, fallback = true)
+}
+
+// ---- Kabupaten/Kota mode -----------------------------------------------------
 
 @Composable
 private fun RegionMode(prefs: Prefs, regions: List<Region>, onChanged: () -> Unit) {
@@ -185,8 +235,94 @@ private fun RegionMode(prefs: Prefs, regions: List<Region>, onChanged: () -> Uni
     }
 }
 
+// ---- Desa mode ----------------------------------------------------------------
+
 @Composable
-private fun ManualCoordinates(prefs: Prefs, onChanged: () -> Unit) {
+private fun DesaMode(prefs: Prefs, regions: List<Region>, onChanged: () -> Unit) {
+    val context = LocalContext.current
+    var villages by remember { mutableStateOf<List<Desa>?>(null) }
+    var query by remember { mutableStateOf("") }
+
+    LaunchedEffect(regions) {
+        if (villages == null && regions.isNotEmpty()) {
+            villages = withContext(Dispatchers.IO) { DesaLoader.load(context, regions) }
+        }
+    }
+
+    Column {
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            label = { Text("Cari desa / kelurahan") },
+            placeholder = { Text("Contoh: Sukamaju, atau Sukamaju Kuningan") },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true
+        )
+        Spacer(Modifier.height(8.dp))
+        val loaded = villages
+        if (loaded == null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator()
+                Text(" Memuat indeks desa…", Modifier.padding(start = 12.dp))
+            }
+            return@Column
+        }
+        Text(
+            "${loaded.size} desa/kelurahan. Jadwal dihitung Rust dari titik desa terpilih; jadwal resmi kabupaten induk tampil sebagai pembanding di Pengaturan.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(8.dp))
+        val results = remember(query, loaded) { DesaSearch.search(loaded, query, limit = 60) }
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(results) { desa ->
+                val selected = prefs.mode == "desa" && prefs.desaName == desa.fullLabel
+                Card(
+                    Modifier.fillMaxWidth().clickable {
+                        prefs.desaName = desa.fullLabel
+                        prefs.desaLat = desa.lat
+                        prefs.desaLng = desa.lng
+                        prefs.desaTz = desa.tz
+                        prefs.desaRegionId = desa.region?.id
+                        prefs.desaRegionName = desa.region?.name ?: desa.kabupaten
+                        prefs.mode = "desa"
+                        query = ""
+                        onChanged()
+                    }
+                ) {
+                    Row(
+                        Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                desa.name,
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                            )
+                            Text(
+                                "Kec. ${desa.kecamatan} • ${desa.kabupaten}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Text(
+                            "${fmtCoord(desa.lat)}, ${fmtCoord(desa.lng)}",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            }
+            item { Spacer(Modifier.height(16.dp)) }
+        }
+    }
+}
+
+// ---- Manual coordinates mode ---------------------------------------------------
+
+@Composable
+private fun ManualCoordinates(prefs: Prefs, onOpenMap: () -> Unit, onChanged: () -> Unit) {
     var latText by remember { mutableStateOf(prefs.manualLat?.toString() ?: "") }
     var lngText by remember { mutableStateOf(prefs.manualLng?.toString() ?: "") }
     var tz by remember { mutableStateOf(prefs.manualTz) }
@@ -194,9 +330,12 @@ private fun ManualCoordinates(prefs: Prefs, onChanged: () -> Unit) {
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
-            "Masukkan koordinat lokasi salat. Jadwal dihitung Rust dengan sudut Kemenag (Fajr 20°, Isya 18°). Format desimal atau DMS diterima.",
+            "Masukkan koordinat lokasi salat, atau ketuk titiknya langsung di peta. Jadwal dihitung Rust dengan sudut Kemenag (Fajr 20°, Isya 18°). Format desimal atau DMS diterima.",
             style = MaterialTheme.typography.bodyMedium
         )
+        OutlinedButton(onClick = onOpenMap, modifier = Modifier.fillMaxWidth()) {
+            Text("Pilih di Peta")
+        }
         OutlinedTextField(
             value = latText, onValueChange = { latText = it },
             label = { Text("Lintang (latitude)") },
@@ -249,9 +388,7 @@ private fun ManualCoordinates(prefs: Prefs, onChanged: () -> Unit) {
     }
 }
 
-private fun hasGpsPermission(context: Context): Boolean =
-    ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
-        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+// ---- GPS mode ------------------------------------------------------------------
 
 @Composable
 private fun GpsMode(prefs: Prefs, regions: List<Region>, onChanged: () -> Unit) {
@@ -300,18 +437,11 @@ private fun GpsMode(prefs: Prefs, regions: List<Region>, onChanged: () -> Unit) 
     }
 
     fun fetchGps() {
-        val lm = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
-        val executor = Executors.newSingleThreadExecutor()
-        LocationManagerCompat.getCurrentLocation(
-            lm, LocationManager.GPS_PROVIDER, CancellationSignal(),
-            { r -> r.run() }
-        ) { location ->
-            if (location != null) {
-                handleFix(location)
-            } else {
-                status = "Gagal mendapatkan fix GPS. Aktifkan Lokasi perangkat, lalu coba lagi."
-            }
-        }
+        fetchGpsLocation(
+            context,
+            onLocation = { handleFix(it) },
+            onFail = { status = "Gagal mendapatkan fix GPS. Aktifkan Lokasi perangkat, lalu coba lagi." }
+        )
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -322,7 +452,7 @@ private fun GpsMode(prefs: Prefs, regions: List<Region>, onChanged: () -> Unit) 
             status = "Mengambil lokasi…"
             fetchGps()
         } else if (!granted) {
-            status = "Izin lokasi ditolak. Kamu tetap bisa memakai mode Kabupaten/Kota atau Koordinat Manual."
+            status = "Izin lokasi ditolak. Kamu tetap bisa memakai mode Kabupaten/Kota, Desa, atau Koordinat Manual."
         }
         fetchPending = false
     }

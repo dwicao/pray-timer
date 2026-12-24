@@ -78,10 +78,37 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("gpsUseOfficial", false)
         set(v) = sp.edit().putBoolean("gpsUseOfficial", v).apply()
 
+    // ---- Village (desa) selection ------------------------------------------
+    var desaName: String?
+        get() = sp.getString("desaName", null)
+        set(v) = sp.edit().putString("desaName", v).apply()
+
+    var desaLat: Double?
+        get() = sp.getString("desaLat", null)?.toDoubleOrNull()
+        set(v) = sp.edit().putString("desaLat", v?.toString()).apply()
+
+    var desaLng: Double?
+        get() = sp.getString("desaLng", null)?.toDoubleOrNull()
+        set(v) = sp.edit().putString("desaLng", v?.toString()).apply()
+
+    var desaTz: String
+        get() = sp.getString("desaTz", "Asia/Jakarta") ?: "Asia/Jakarta"
+        set(v) = sp.edit().putString("desaTz", v).apply()
+
+    /** Parent regency's official-table id (reference/delta only), if matched. */
+    var desaRegionId: String?
+        get() = sp.getString("desaRegionId", null)
+        set(v) = sp.edit().putString("desaRegionId", v).apply()
+
+    var desaRegionName: String?
+        get() = sp.getString("desaRegionName", null)
+        set(v) = sp.edit().putString("desaRegionName", v).apply()
+
     val hasLocation: Boolean
         get() = when (mode) {
             "manual" -> manualLat != null && manualLng != null
             "gps" -> gpsLat != null && gpsLng != null
+            "desa" -> desaLat != null && desaLng != null
             else -> regionId != null
         }
 

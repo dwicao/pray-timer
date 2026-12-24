@@ -175,8 +175,10 @@ class JadwalRepository(context: Context) {
     /** Today from Kemenag vs Rust calc vs Aladhan (method 20 = Kemenag), for the transparency screen. */
     suspend fun deltaReport(loc: LocationContext, date: LocalDate, hanafiAsr: Boolean): DeltaReport {
         val yearMonth = YearMonth.from(date)
-        val official = if (loc.officialRegionId != null) {
-            month(loc, yearMonth, hanafiAsr).days.firstOrNull { it.date == date.toString() }
+        val referenceId = loc.referenceRegionId ?: loc.officialRegionId
+        val official = if (referenceId != null) {
+            val refLoc = loc.copy(key = "region:$referenceId", officialRegionId = referenceId)
+            month(refLoc, yearMonth, hanafiAsr).days.firstOrNull { it.date == date.toString() }
         } else null
         val lat = loc.lat
         val lng = loc.lng
