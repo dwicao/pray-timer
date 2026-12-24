@@ -54,6 +54,30 @@ fn fmt(minutes: i64) -> String {
     format!("{:02}:{:02}", m / 60, m % 60)
 }
 
+/// `salah` reports sunrise/sunset for the sun's upper limb (+0.833°),
+/// while Kemenag tables use the conventional -0.833° depression
+/// (refraction + semidiameter). At Indonesian latitudes that is a
+/// ~7-8 minute difference, so shift sunrise earlier and maghrib later
+/// by the hour-angle delta between the two altitudes (Cooper
+/// declination approximation).
+fn sunrise_sunset_correction_minutes(lat: f64, year: i32, month: i32, day: i32) -> i64 {
+    let mut doy = day;
+    for m in 1..month {
+        doy += days_in_month(year, m);
+    }
+    let decl_deg = 23.45 * (360.0 * (284.0 + doy as f64) / 365.0).to_radians().sin();
+    let phi = lat.to_radians();
+    let decl = decl_deg.to_radians();
+    let hour_angle = |alt_deg: f64| -> f64 {
+        let h = alt_deg.to_radians();
+        let cos_h = ((h.sin() - phi.sin() * decl.sin()) / (phi.cos() * decl.cos()))
+            .clamp(-1.0, 1.0);
+        cos_h.acos().to_degrees()
+    };
+    let delta_deg = hour_angle(-0.833) - hour_angle(0.833);
+    (delta_deg * 4.0).round().clamp(0.0, 20.0) as i64
+}
+
 fn is_leap(year: i32) -> bool {
     (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
 }
@@ -98,7 +122,11 @@ pub fn calculate_month(
         let params = make_params(hanafi_asr, fajr_angle, isha_angle);
         let times = PrayerTimes::new(date, coords, params);
         let fajr = local_minutes(times.time(Prayer::Fajr), utc_offset_minutes);
-        let sunrise = local_minutes(times.time(Prayer::Sunrise), utc_offset_minutes);
+        let correction = sunrise_sunset_correction_minutes(lat, year, month, day);
+        let sunrise =
+            local_minutes(times.time(Prayer::Sunrise), utc_offset_minutes) - correction;
+        let maghrib =
+            local_minutes(times.time(Prayer::Maghrib), utc_offset_minutes) + correction;
         out.push(DayTimes {
             date: format!("{:04}-{:02}-{:02}", year, month, day),
             imsak: fmt(fajr - IMSAK_BEFORE_FAJR_MINUTES),
@@ -107,7 +135,7 @@ pub fn calculate_month(
             dhuha: fmt(sunrise + DHUHA_AFTER_SUNRISE_MINUTES),
             dhuhr: fmt(local_minutes(times.time(Prayer::Dhuhr), utc_offset_minutes)),
             asr: fmt(local_minutes(times.time(Prayer::Asr), utc_offset_minutes)),
-            maghrib: fmt(local_minutes(times.time(Prayer::Maghrib), utc_offset_minutes)),
+            maghrib: fmt(maghrib),
             isha: fmt(local_minutes(times.time(Prayer::Isha), utc_offset_minutes)),
         });
     }
