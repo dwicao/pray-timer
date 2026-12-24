@@ -154,6 +154,69 @@ class Prefs(context: Context) {
         get() = sp.getString("themeMode", "sistem") ?: "sistem"
         set(v) = sp.edit().putString("themeMode", v).apply()
 
+    // ---- In-app updater -----------------------------------------------------
+    var lastUpdateCheckAt: Long
+        get() = sp.getLong("lastUpdateCheckAt", 0L)
+        set(v) = sp.edit().putLong("lastUpdateCheckAt", v).apply()
+
+    var updateVersionName: String?
+        get() = sp.getString("updateVersionName", null)
+        set(v) = sp.edit().putString("updateVersionName", v).apply()
+
+    var updateAssetName: String?
+        get() = sp.getString("updateAssetName", null)
+        set(v) = sp.edit().putString("updateAssetName", v).apply()
+
+    var updateApkUrl: String?
+        get() = sp.getString("updateApkUrl", null)
+        set(v) = sp.edit().putString("updateApkUrl", v).apply()
+
+    var updateSha256: String?
+        get() = sp.getString("updateSha256", null)
+        set(v) = sp.edit().putString("updateSha256", v).apply()
+
+    var updateSizeBytes: Long
+        get() = sp.getLong("updateSizeBytes", 0L)
+        set(v) = sp.edit().putLong("updateSizeBytes", v).apply()
+
+    var updateReleaseUrl: String?
+        get() = sp.getString("updateReleaseUrl", null)
+        set(v) = sp.edit().putString("updateReleaseUrl", v).apply()
+
+    fun saveKnownUpdate(release: id.praytimer.app.domain.UpdateRelease?) {
+        if (release == null) {
+            updateVersionName = null
+            updateAssetName = null
+            updateApkUrl = null
+            updateSha256 = null
+            updateSizeBytes = 0L
+            updateReleaseUrl = null
+        } else {
+            updateVersionName = release.versionName
+            updateAssetName = release.assetName
+            updateApkUrl = release.apkUrl
+            updateSha256 = release.sha256
+            updateSizeBytes = release.sizeBytes
+            updateReleaseUrl = release.releaseUrl
+        }
+    }
+
+    fun knownUpdate(): id.praytimer.app.domain.UpdateRelease? {
+        val version = updateVersionName ?: return null
+        val asset = updateAssetName ?: return null
+        val url = updateApkUrl ?: return null
+        val sha = updateSha256 ?: return null
+        return id.praytimer.app.domain.UpdateRelease(
+            tagName = "v$version",
+            versionName = version,
+            assetName = asset,
+            apkUrl = url,
+            sizeBytes = updateSizeBytes,
+            sha256 = sha,
+            releaseUrl = updateReleaseUrl ?: ""
+        )
+    }
+
     // ---- Widget snapshot (written by app/scheduler, read by Glance) --------
     var widgetPrayerName: String?
         get() = sp.getString("widgetPrayer", null)
