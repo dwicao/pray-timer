@@ -20,9 +20,12 @@ import java.security.MessageDigest
 
 /**
  * Sideload updater against GitHub Releases (the app is distributed as a
- * signed APK from GitHub, not via Google Play). A release is only ever
- * handed to the installer after size + SHA-256 + package/version +
- * signer verification, all against data from the same API response.
+ * signed APK from GitHub, not via Google Play). Discovery uses the web
+ * redirect from `/releases/latest` plus the release's own
+ * `SHA256SUMS.txt` — never api.github.com, whose unauthenticated
+ * per-IP quota made checks fail with HTTP 403 behind shared carrier
+ * NAT. A release is only ever handed to the installer after SHA-256 +
+ * package/version + signer verification against that checksum file.
  */
 class UpdateRepository(context: Context) {
 
@@ -42,15 +45,53 @@ class UpdateRepository(context: Context) {
             .getOrDefault(0L)
 
     suspend fun checkLatest(): UpdateStatus = withContext(Dispatchers.IO) {
-        val text = httpGetText(API_LATEST)
+        val tag = httpLatestTag()
             ?: return@withContext UpdateStatus.Failed("Tidak dapat memeriksa pembaruan. Periksa koneksi internet, lalu coba lagi.")
-        val release = UpdateInfo.parseLatest(text)
-            ?: return@withContext UpdateStatus.Failed("Respons rilis terbaru tidak terbaca.")
-        if (UpdateInfo.isNewer(release.versionName, currentVersionName())) {
-            UpdateStatus.Available(release)
-        } else {
-            UpdateStatus.UpToDate
+        val versionName = tag.removePrefix("v")
+        if (!UpdateInfo.isNewer(versionName, currentVersionName())) {
+            return@withContext UpdateStatus.UpToDate
         }
+        val assetName = "pray-timer-$tag.apk"
+        val checksums = httpGetText("$BASE_URL/releases/download/$tag/SHA256SUMS.txt")
+            ?: return@withContext UpdateStatus.Failed("Berkas checksum rilis $tag tidak ditemukan. Pembaruan tidak dapat diverifikasi, jadi dibatalkan.")
+        val sha256 = UpdateInfo.sha256ForApk(checksums, assetName)
+            ?: return@withContext UpdateStatus.Failed("Checksum $assetName tidak ada di berkas checksum rilis $tag. Pembaruan dibatalkan demi keamanan.")
+        UpdateStatus.Available(
+            UpdateRelease(
+                tagName = tag,
+                versionName = versionName,
+                assetName = assetName,
+                apkUrl = "$BASE_URL/releases/download/$tag/$assetName",
+                sizeBytes = 0L,
+                sha256 = sha256,
+                releaseUrl = "$BASE_URL/releases/tag/$tag"
+            )
+        )
+    }
+
+    /** Latest release tag from the `/releases/latest` redirect Location. */
+    private suspend fun httpLatestTag(): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val conn = (URL("$BASE_URL/releases/latest").openConnection() as HttpURLConnection).apply {
+                connectTimeout = 15_000
+                readTimeout = 15_000
+                instanceFollowRedirects = false
+                setRequestProperty("User-Agent", USER_AGENT)
+            }
+            try {
+                val tag = if (conn.responseCode in 300..399) {
+                    UpdateInfo.tagFromLocation(conn.getHeaderField("Location"))
+                } else {
+                    null
+                }
+                if (tag == null) {
+                    Log.w(TAG, "latest redirect unexpected: HTTP ${conn.responseCode}")
+                }
+                tag
+            } finally {
+                conn.disconnect()
+            }
+        }.onFailure { Log.w(TAG, "GET latest redirect failed", it) }.getOrNull()
     }
 
     suspend fun downloadAndVerify(
@@ -65,16 +106,22 @@ class UpdateRepository(context: Context) {
             (URL(release.apkUrl).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 20_000
                 readTimeout = 60_000
-                setRequestProperty("User-Agent", "PrayTimer/1.1.0 (Android)")
-                setRequestProperty("Accept", "application/vnd.android.package-archive")
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", USER_AGENT)
             }
         }.getOrElse {
             return@withContext DownloadResult.Failed("Koneksi gagal saat mengunduh pembaruan.")
         }
         try {
             if (conn.responseCode !in 200..299) {
-                return@withContext DownloadResult.Failed("Unduhan gagal (HTTP ${conn.responseCode}).")
+                val hint = if (conn.responseCode == 403) {
+                    " Server kemungkinan membatasi unduhan untuk sementara — coba lagi nanti."
+                } else {
+                    ""
+                }
+                return@withContext DownloadResult.Failed("Unduhan gagal (HTTP ${conn.responseCode}).$hint")
             }
+            val totalBytes = conn.contentLengthLong.takeIf { it > 0 } ?: release.sizeBytes
             var downloaded = 0L
             conn.inputStream.use { input ->
                 out.outputStream().use { output ->
@@ -86,8 +133,8 @@ class UpdateRepository(context: Context) {
                         output.write(buffer, 0, read)
                         downloaded += read
                         onProgress(
-                            if (release.sizeBytes > 0) {
-                                (downloaded.toFloat() / release.sizeBytes).coerceIn(0f, 1f)
+                            if (totalBytes > 0) {
+                                (downloaded.toFloat() / totalBytes).coerceIn(0f, 1f)
                             } else null
                         )
                     }
@@ -180,8 +227,8 @@ class UpdateRepository(context: Context) {
             val conn = (URL(urlText).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 15_000
                 readTimeout = 15_000
-                setRequestProperty("Accept", "application/vnd.github+json")
-                setRequestProperty("User-Agent", "PrayTimer/1.1.0 (Android)")
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", USER_AGENT)
             }
             try {
                 if (conn.responseCode !in 200..299) return@runCatching null
@@ -194,6 +241,7 @@ class UpdateRepository(context: Context) {
 
     companion object {
         private const val TAG = "UpdateRepository"
-        const val API_LATEST = "https://api.github.com/repos/dwicao/pray-timer/releases/latest"
+        private const val BASE_URL = "https://github.com/dwicao/pray-timer"
+        private const val USER_AGENT = "PrayTimer-Android/1.1"
     }
 }

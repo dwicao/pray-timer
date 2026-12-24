@@ -1,12 +1,6 @@
 package id.praytimer.app.domain
 
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-
-/** A newer release offered by the updater, from the GitHub Releases API. */
+/** A newer release offered by the updater, discovered from GitHub Releases. */
 data class UpdateRelease(
     val tagName: String,
     val versionName: String,
@@ -26,40 +20,45 @@ sealed interface UpdateStatus {
 }
 
 /**
- * Pure parsing/comparison for the GitHub "latest release" payload.
- * Expected shape (verified against this repo's own releases):
- * `{ tag_name, html_url, assets: [{ name, size, digest: "sha256:…",
- * browser_download_url }] }`.
+ * Pure parsing/comparison for updater discovery without the GitHub REST
+ * API (whose unauthenticated quota is per-IP and quickly exhausted behind
+ * shared carrier NAT):
+ *
+ * - Latest version: `GET /releases/latest` answers 302 to
+ *   `/releases/tag/<tag>`; the tag is read from the Location header.
+ * - Integrity: CI publishes `SHA256SUMS.txt` next to the APK in the same
+ *   release; the APK's expected digest is read from that file.
  */
 object UpdateInfo {
 
-    fun parseLatest(jsonText: String): UpdateRelease? {
-        return runCatching {
-            val root = Json.parseToJsonElement(jsonText).jsonObject
-            val tag = root["tag_name"]?.jsonPrimitive?.contentOrNull ?: return null
-            val versionName = tag.removePrefix("v")
-            if (parseVersion(versionName) == null) return null
-            val assets = root["assets"]?.jsonArray ?: return null
-            val asset = assets.firstOrNull { el ->
-                val name = el.jsonObject["name"]?.jsonPrimitive?.contentOrNull ?: return@firstOrNull false
-                name.startsWith("pray-timer-v") && name.endsWith(".apk")
-            }?.jsonObject ?: return null
-            val assetName = asset["name"]?.jsonPrimitive?.contentOrNull ?: return null
-            val apkUrl = asset["browser_download_url"]?.jsonPrimitive?.contentOrNull ?: return null
-            val digest = asset["digest"]?.jsonPrimitive?.contentOrNull ?: return null
-            val sha256 = digest.removePrefix("sha256:").lowercase()
-            if (sha256.isEmpty()) return null
-            val size = asset["size"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L
-            UpdateRelease(
-                tagName = tag,
-                versionName = versionName,
-                assetName = assetName,
-                apkUrl = apkUrl,
-                sizeBytes = size,
-                sha256 = sha256,
-                releaseUrl = root["html_url"]?.jsonPrimitive?.contentOrNull ?: ""
-            )
-        }.getOrNull()
+    /** Extracts a version tag from a `/releases/tag/<tag>` URL or path. */
+    fun tagFromLocation(location: String?): String? {
+        val loc = location?.trim() ?: return null
+        val marker = "/releases/tag/"
+        val idx = loc.indexOf(marker)
+        if (idx < 0) return null
+        val tag = loc.substring(idx + marker.length)
+            .takeWhile { it != '/' && it != '?' && it != '#' && !it.isWhitespace() }
+        return tag.takeIf { parseVersion(it) != null }
+    }
+
+    /**
+     * Finds the SHA-256 hex digest for [assetName] in a `sha256sum`-style
+     * checksums file (`<hash>  <name>` per line; a `*` binary-mode prefix
+     * on the name is tolerated). Lines with a malformed hash are skipped.
+     */
+    fun sha256ForApk(checksumsText: String, assetName: String): String? {
+        for (rawLine in checksumsText.lineSequence()) {
+            val line = rawLine.trim()
+            if (line.isEmpty()) continue
+            val parts = line.split(Regex("\\s+"))
+            if (parts.size < 2) continue
+            val hash = parts[0].lowercase()
+            val name = parts[1].removePrefix("*")
+            val validHash = hash.length == 64 && hash.all { it in '0'..'9' || it in 'a'..'f' }
+            if (name == assetName && validHash) return hash
+        }
+        return null
     }
 
     /** Numeric dotted version segments, or null when not a plain dotted number. */

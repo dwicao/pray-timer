@@ -9,47 +9,56 @@ import org.junit.Test
 
 class UpdateInfoTest {
 
-    // Shape verified live against this repo's releases/latest response.
-    private val fixture = """
-        {
-          "tag_name": "v1.1.1",
-          "html_url": "https://github.com/dwicao/pray-timer/releases/tag/v1.1.1",
-          "assets": [
-            {
-              "name": "pray-timer-v1.1.1.apk",
-              "size": 14002288,
-              "digest": "sha256:263f4a428927bb61ff81888d0182e806911f0f321bdad9141c830c2c7ee67f64",
-              "browser_download_url": "https://github.com/dwicao/pray-timer/releases/download/v1.1.1/pray-timer-v1.1.1.apk"
-            },
-            {
-              "name": "pray-timer-debug.apk",
-              "size": 123,
-              "digest": "sha256:00",
-              "browser_download_url": "https://example.invalid/debug.apk"
-            }
-          ]
-        }
-    """.trimIndent()
-
     @Test
-    fun parseLatestSelectsReleaseApkAndStripsDigest() {
-        val release = UpdateInfo.parseLatest(fixture)!!
-        assertEquals("v1.1.1", release.tagName)
-        assertEquals("1.1.1", release.versionName)
-        assertEquals("pray-timer-v1.1.1.apk", release.assetName)
-        assertEquals(14002288L, release.sizeBytes)
+    fun tagFromLocationExtractsReleaseTag() {
         assertEquals(
-            "263f4a428927bb61ff81888d0182e806911f0f321bdad9141c830c2c7ee67f64",
-            release.sha256
+            "v1.2.3",
+            UpdateInfo.tagFromLocation("https://github.com/dwicao/pray-timer/releases/tag/v1.2.3")
         )
-        assertTrue(release.apkUrl.endsWith("pray-timer-v1.1.1.apk"))
+        assertEquals(
+            "v1.2.3",
+            UpdateInfo.tagFromLocation("/dwicao/pray-timer/releases/tag/v1.2.3?expanded=true")
+        )
+        assertEquals(
+            "v1.2.3",
+            UpdateInfo.tagFromLocation("https://github.com/dwicao/pray-timer/releases/tag/v1.2.3#assets")
+        )
     }
 
     @Test
-    fun parseLatestRejectsMissingApkAsset() {
-        val noApk = """{"tag_name":"v2.0.0","html_url":"https://example.invalid","assets":[]}"""
-        assertNull(UpdateInfo.parseLatest(noApk))
-        assertNull(UpdateInfo.parseLatest("bukan json"))
+    fun tagFromLocationRejectsNonTagLocations() {
+        assertNull(UpdateInfo.tagFromLocation(null))
+        assertNull(UpdateInfo.tagFromLocation(""))
+        assertNull(UpdateInfo.tagFromLocation("https://github.com/dwicao/pray-timer/releases"))
+        assertNull(UpdateInfo.tagFromLocation("https://github.com/dwicao/pray-timer/releases/tag/bukan-versi"))
+        assertNull(UpdateInfo.tagFromLocation("https://example.invalid/tag/v1.2.3"))
+    }
+
+    private val apkHash = "263f4a428927bb61ff81888d0182e806911f0f321bdad9141c830c2c7ee67f64"
+    private val debugHash = "0".repeat(64)
+
+    @Test
+    fun sha256ForApkFindsReleaseLine() {
+        val text = "$debugHash  pray-timer-debug.apk\n$apkHash  pray-timer-v1.1.1.apk\n"
+        assertEquals(apkHash, UpdateInfo.sha256ForApk(text, "pray-timer-v1.1.1.apk"))
+        assertEquals(debugHash, UpdateInfo.sha256ForApk(text, "pray-timer-debug.apk"))
+    }
+
+    @Test
+    fun sha256ForApkToleratesBinaryMarkerAndUppercase() {
+        val text = "${apkHash.uppercase()} *pray-timer-v1.1.1.apk\n"
+        assertEquals(apkHash, UpdateInfo.sha256ForApk(text, "pray-timer-v1.1.1.apk"))
+    }
+
+    @Test
+    fun sha256ForApkSkipsMalformedAndMissing() {
+        // A malformed first line for the same name must not shadow a valid one.
+        val text = "zz-not-hex  pray-timer-v1.1.1.apk\n$apkHash  pray-timer-v1.1.1.apk\n"
+        assertEquals(apkHash, UpdateInfo.sha256ForApk(text, "pray-timer-v1.1.1.apk"))
+
+        assertNull(UpdateInfo.sha256ForApk("", "pray-timer-v1.1.1.apk"))
+        assertNull(UpdateInfo.sha256ForApk("$apkHash  other.apk\n", "pray-timer-v1.1.1.apk"))
+        assertNull(UpdateInfo.sha256ForApk("short  pray-timer-v1.1.1.apk\n", "pray-timer-v1.1.1.apk"))
     }
 
     @Test
