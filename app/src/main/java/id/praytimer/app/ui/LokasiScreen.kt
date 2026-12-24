@@ -7,6 +7,7 @@ import android.location.Geocoder
 import android.location.Location
 import android.location.LocationManager
 import android.os.CancellationSignal
+import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -32,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -50,6 +52,7 @@ import id.praytimer.app.domain.DesaSearch
 import id.praytimer.app.domain.Region
 import id.praytimer.app.domain.RegionSearch
 import id.praytimer.app.domain.Waktu
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Locale
@@ -242,10 +245,22 @@ private fun DesaMode(prefs: Prefs, regions: List<Region>, onChanged: () -> Unit)
     val context = LocalContext.current
     var villages by remember { mutableStateOf<List<Desa>?>(null) }
     var query by remember { mutableStateOf("") }
+    var loadError by remember { mutableStateOf<String?>(null) }
+    var retryKey by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(regions) {
+    LaunchedEffect(regions, retryKey) {
         if (villages == null && regions.isNotEmpty()) {
-            villages = withContext(Dispatchers.IO) { DesaLoader.load(context, regions) }
+            try {
+                villages = withContext(Dispatchers.IO) { DesaLoader.load(context, regions) }
+                loadError = null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Never crash the screen over the bundled index: surface
+                // the failure in-app (and keep the stacktrace in logcat).
+                Log.e("DesaMode", "Gagal memuat indeks desa", e)
+                loadError = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+            }
         }
     }
 
@@ -261,9 +276,20 @@ private fun DesaMode(prefs: Prefs, regions: List<Region>, onChanged: () -> Unit)
         Spacer(Modifier.height(8.dp))
         val loaded = villages
         if (loaded == null) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator()
-                Text(" Memuat indeks desa…", Modifier.padding(start = 12.dp))
+            val error = loadError
+            if (error != null) {
+                Text(
+                    "Indeks desa gagal dimuat: $error",
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Spacer(Modifier.height(8.dp))
+                Button(onClick = { loadError = null; retryKey++ }) { Text("Coba lagi") }
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator()
+                    Text(" Memuat indeks desa…", Modifier.padding(start = 12.dp))
+                }
             }
             return@Column
         }
