@@ -7,10 +7,12 @@ Aplikasi Android jadwal salat **Bahasa Indonesia**: Kotlin (Jetpack Compose + Ma
 ## Fitur
 
 - **Beranda**: salat berikutnya, hitung mundur detik, progress waktu berjalan, jadwal hari ini (highlight salat berlangsung & berikutnya), tanggal Masehi + Hijriah hisab tabel.
-- **Tiga mode lokasi**:
+- **Empat mode lokasi**:
   - *Kabupaten/Kota* — autocomplete offline dari 517 wilayah (ID resmi MyQuran/Kemenag + koordinat & provinsi gabungan dataset administratif).
-  - *Koordinat manual* — desimal atau DMS (`6°55'18"S`), zona WIB/WITA/WIT.
+  - *Desa/Kelurahan* — autocomplete offline dari ±80 ribu desa (indeks ringkas `assets/desa.json.gz` 0,85 MB hasil `tools/generate_desa.py`); jadwal dihitung Rust dari titik desa, jadwal resmi kabupaten induk tampil sebagai pembanding.
+  - *Koordinat manual* — desimal atau DMS (`6°55'18"S`), zona WIB/WITA/WIT, atau **ketuk titiknya di peta** (picker OpenStreetMap/osmdroid, tetap berfungsi offline untuk koordinat).
   - *GPS* — `LocationManager`; bila ≤30 km dari pusat wilayah, jadwal resmi wilayah itu dipakai, selain itu hitung Rust dari koordinat GPS.
+- **Kalender Hijriah** — grid bulan Hijriah (tabular sipil, konsisten dengan tanggal di Beranda), penanda hari besar Islam, detail jadwal salat per tanggal, dan konverter Hijriah↔Masehi dua arah. Tanggal resmi Kemenag (sidang isbat/SIHAT) dapat berbeda ±1 hari; API resmi SIHAT memerlukan token pengembang.
 - **Jadwal sebulan**: tabel bulanan per sumber aktif, cache offline Room, sinkron ulang manual.
 - **Sumber transparan**: utama jadwal resmi **Kemenag RI (Bimas Islam)** via MyQuran API v3 (`/jadwal/{id}` harian & `/{yyyy-MM}` bulanan, terverifikasi); cadangan offline hitung Rust sudut Kemenag (Fajr 20°, Isya 18°, Imsak = Subuh−10); layar Pengaturan membandingkan Kemenag vs Rust vs Aladhan API metode Kemenag (id 20).
 - **Kiblat**: bearing Rust/Kotlin + kompas sensor magnetik.
@@ -40,6 +42,7 @@ git tag v1.0.0 && git push origin v1.0.0   # CI menandatangani (AOSP testkey) & 
 ## Kredit data
 
 - Jadwal: Kementerian Agama RI — Ditjen Bimas Islam (SIHAT), disalurkan melalui MyQuran API.
-- Koordinat/provinsi wilayah: open-admin-data/indonesia-administrative-divisions.
+- Koordinat/provinsi wilayah dan desa: open-admin-data/indonesia-administrative-divisions (indeks desa digenerate oleh `tools/generate_desa.py`).
+- Peta: © OpenStreetMap contributors, dirender osmdroid.
 - Pembanding opsional: Aladhan Prayer Times API (metode 20, Kemenag).
 - 12 dari 517 wilayah kepulauan/khusus belum memiliki koordinat titik pusat; jadwal resmi berdasarkan ID tetap berfungsi, mode hitung/GPS-terdekat untuk wilayah itu memakai koordinat manual/GPS pengguna.
