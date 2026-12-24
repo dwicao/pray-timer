@@ -1,11 +1,15 @@
 package id.praytimer.app.widget
 
 import android.content.Context
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.appwidget.provideContent
 import androidx.glance.appwidget.updateAll
 import androidx.glance.background
 import androidx.glance.layout.Alignment
@@ -14,6 +18,7 @@ import androidx.glance.layout.Column
 import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.padding
 import androidx.glance.text.Text
+import androidx.glance.text.TextStyle
 import id.praytimer.app.data.Prefs
 
 /** Stateless widget: renders the snapshot written by AlarmScheduler. */
@@ -26,31 +31,20 @@ class NextPrayerWidget : GlanceAppWidget() {
         val loc = prefs.widgetLocationLabel ?: "Pilih lokasi di aplikasi"
 
         provideContent {
-            GlanceTheme {
-                Box(
-                    modifier = GlanceModifier
-                        .fillMaxSize()
-                        .background(GlanceTheme.colors.widgetBackground)
-                        .padding(14.dp),
-                    contentAlignment = Alignment.CenterStart
-                ) {
-                    Column {
-                        Text(
-                            text = name,
-                            style = GlanceTheme.typography.titleMedium,
-                            color = GlanceTheme.colors.onWidgetBackground
-                        )
-                        Text(
-                            text = time,
-                            style = GlanceTheme.typography.headlineMedium,
-                            color = GlanceTheme.colors.onWidgetBackground
-                        )
-                        Text(
-                            text = loc,
-                            style = GlanceTheme.typography.labelSmall,
-                            color = GlanceTheme.colors.onWidgetBackground
-                        )
-                    }
+            Box(
+                modifier = GlanceModifier
+                    .fillMaxSize()
+                    .background(GlanceTheme.colors.widgetBackground)
+                    .padding(14.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Column {
+                    Text(text = name)
+                    Text(
+                        text = time,
+                        style = TextStyle(fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                    )
+                    Text(text = loc, style = TextStyle(fontSize = 12.sp))
                 }
             }
         }
