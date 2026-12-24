@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -48,12 +49,15 @@ import id.praytimer.app.data.DesaLoader
 import id.praytimer.app.data.LocationContext
 import id.praytimer.app.data.Prefs
 import id.praytimer.app.domain.Desa
+import id.praytimer.app.domain.DesaIndex
 import id.praytimer.app.domain.DesaSearch
 import id.praytimer.app.domain.Region
 import id.praytimer.app.domain.RegionSearch
 import id.praytimer.app.domain.Waktu
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.util.Locale
 import java.util.concurrent.Executors
@@ -243,15 +247,16 @@ private fun RegionMode(prefs: Prefs, regions: List<Region>, onChanged: () -> Uni
 @Composable
 private fun DesaMode(prefs: Prefs, regions: List<Region>, onChanged: () -> Unit) {
     val context = LocalContext.current
-    var villages by remember { mutableStateOf<List<Desa>?>(null) }
+    var desaIndex by remember { mutableStateOf<DesaIndex?>(null) }
+    var results by remember { mutableStateOf<List<Desa>>(emptyList()) }
     var query by remember { mutableStateOf("") }
     var loadError by remember { mutableStateOf<String?>(null) }
     var retryKey by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(regions, retryKey) {
-        if (villages == null && regions.isNotEmpty()) {
+        if (desaIndex == null && regions.isNotEmpty()) {
             try {
-                villages = withContext(Dispatchers.IO) { DesaLoader.load(context, regions) }
+                desaIndex = withContext(Dispatchers.IO) { DesaLoader.load(context, regions) }
                 loadError = null
             } catch (e: CancellationException) {
                 throw e
@@ -264,6 +269,25 @@ private fun DesaMode(prefs: Prefs, regions: List<Region>, onChanged: () -> Unit)
         }
     }
 
+    // Search off the UI thread, debounced: typing must never block a frame.
+    // A newer keystroke cancels/restarts this effect, so stale results
+    // cannot overwrite fresher ones.
+    LaunchedEffect(query, desaIndex) {
+        val index = desaIndex ?: return@LaunchedEffect
+        val q = query
+        if (q.isBlank()) {
+            results = index.villages.take(60)
+            return@LaunchedEffect
+        }
+        delay(120)
+        val started = System.nanoTime()
+        val found = withContext(Dispatchers.Default) { DesaSearch.search(index, q, limit = 60) }
+        val ms = (System.nanoTime() - started) / 1_000_000
+        Log.d("DesaMode", "search '$q' ${ms}ms -> ${found.size}")
+        ensureActive()
+        results = found
+    }
+
     Column {
         OutlinedTextField(
             value = query,
@@ -274,7 +298,7 @@ private fun DesaMode(prefs: Prefs, regions: List<Region>, onChanged: () -> Unit)
             singleLine = true
         )
         Spacer(Modifier.height(8.dp))
-        val loaded = villages
+        val loaded = desaIndex
         if (loaded == null) {
             val error = loadError
             if (error != null) {
@@ -294,14 +318,13 @@ private fun DesaMode(prefs: Prefs, regions: List<Region>, onChanged: () -> Unit)
             return@Column
         }
         Text(
-            "${loaded.size} desa/kelurahan. Jadwal dihitung Rust dari titik desa terpilih; jadwal resmi kabupaten induk tampil sebagai pembanding di Pengaturan.",
+            "${loaded.villages.size} desa/kelurahan. Jadwal dihitung Rust dari titik desa terpilih; jadwal resmi kabupaten induk tampil sebagai pembanding di Pengaturan.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(Modifier.height(8.dp))
-        val results = remember(query, loaded) { DesaSearch.search(loaded, query, limit = 60) }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(results) { desa ->
+            itemsIndexed(results, key = { i, _ -> i }) { _, desa ->
                 val selected = prefs.mode == "desa" && prefs.desaName == desa.fullLabel
                 Card(
                     Modifier.fillMaxWidth().clickable {
