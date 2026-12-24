@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Waktu Salat</string>
+    <string name="widget_name">Salat Berikutnya</string>
+    <string name="widget_description">Menampilkan nama dan waktu salat berikutnya</string>
+    <string name="alarm_channel_name">Pengingat salat</string>
+</resources>
