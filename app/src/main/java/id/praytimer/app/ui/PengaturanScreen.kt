@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -36,10 +37,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import id.praytimer.app.data.CrashTrace
 import id.praytimer.app.data.JadwalRepository
 import id.praytimer.app.data.LocationContext
 import id.praytimer.app.data.Prefs
@@ -325,6 +330,44 @@ fun PengaturanScreen(
                 "Jadwal utama: Kementerian Agama RI (Bimas Islam) via MyQuran API. Koordinat wilayah: dataset administratif Indonesia (open-admin-data). Pembanding: Aladhan API metode Kemenag. Kalender Hijriah memakai tabel hisab sipil dan dapat berbeda ±1 hari dari rukyat resmi. Selalu verifikasi dengan jadwal masjid setempat.",
                 style = MaterialTheme.typography.bodyMedium
             )
+        }
+
+        SectionCard("Diagnostik crash") {
+            var crashText by remember { mutableStateOf(CrashTrace.read(context)) }
+            val trace = crashText
+            val clipboard = LocalClipboardManager.current
+            if (trace == null) {
+                Text(
+                    "Tidak ada catatan crash terakhir.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                Text(
+                    "Crash terakhir tercatat. Salin teks berikut dan kirim ke pengembang bila masalah berulang:",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    trace.take(6000),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 180.dp)
+                        .verticalScroll(rememberScrollState())
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { clipboard.setText(AnnotatedString(trace.take(6000))) }) {
+                        Text("Salin")
+                    }
+                    OutlinedButton(onClick = {
+                        CrashTrace.clear(context)
+                        crashText = null
+                    }) { Text("Hapus") }
+                }
+            }
         }
         Spacer(Modifier.height(24.dp))
     }

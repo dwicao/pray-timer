@@ -32,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import id.praytimer.app.data.CrashTrace
 import id.praytimer.app.data.JadwalRepository
 import id.praytimer.app.data.LocationContextFactory
 import id.praytimer.app.data.Prefs
@@ -70,6 +71,7 @@ private enum class Tab(val label: String) {
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        CrashTrace.install(this)
         AlarmReceiver.ensureChannel(this)
         setContent { AppRoot() }
     }
