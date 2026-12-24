@@ -52,14 +52,11 @@ jobs:
         with:
           path: |
             ~/.cargo/bin/cargo-ndk
-            ~/.cargo/bin/uniffi-bindgen
-          key: cargo-tools-ndk3-uniffi028-v2
+          key: cargo-tools-ndk3-v3
 
-      - name: Install cargo-ndk and uniffi-bindgen
+      - name: Install cargo-ndk
         if: steps.cargo-tool-cache.outputs.cache-hit != 'true'
-        run: |
-          cargo install cargo-ndk --locked
-          cargo install uniffi --version "=0.28.3" --features cli --locked
+        run: cargo install cargo-ndk --locked
 
       - name: Add cargo bin to PATH
         run: echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
@@ -78,7 +75,7 @@ jobs:
 
       - name: Generate UniFFI Kotlin bindings
         run: |
-          uniffi-bindgen generate \
+          cargo run --manifest-path rust/praycore/Cargo.toml --bin uniffi-bindgen -- generate \
             --library rust/praycore/target/aarch64-linux-android/release/libpraycore.so \
             --language kotlin \
             --out-dir app/src/main/java
