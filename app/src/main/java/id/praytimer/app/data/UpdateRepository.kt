@@ -1,9 +1,11 @@
 package id.praytimer.app.data
 
 import android.content.Context
+import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
+import android.content.pm.Signature
+import android.os.Build
 import android.util.Log
-import androidx.core.content.pm.PackageInfoCompat
 import id.praytimer.app.domain.UpdateInfo
 import id.praytimer.app.domain.UpdateRelease
 import id.praytimer.app.domain.UpdateStatus
@@ -118,7 +120,8 @@ class UpdateRepository(context: Context) {
         val pm = appContext.packageManager
         val archiveInfo = pm.getPackageArchiveInfo(
             out.absolutePath,
-            PackageManager.GET_SIGNING_CERTIFICATES
+            PackageManager.GET_SIGNATURES or
+                PackageManager.GET_SIGNING_CERTIFICATES
         ) ?: run {
             out.delete()
             return@withContext DownloadResult.Failed("Berkas yang diunduh bukan APK yang valid.")
@@ -133,10 +136,10 @@ class UpdateRepository(context: Context) {
         }
         val installedInfo = pm.getPackageInfo(
             appContext.packageName,
-            PackageManager.GET_SIGNING_CERTIFICATES
+            PackageManager.GET_SIGNATURES or PackageManager.GET_SIGNING_CERTIFICATES
         )
-        val installedCert = PackageInfoCompat.getSignings(installedInfo)?.firstOrNull()
-        val archiveCert = PackageInfoCompat.getSignings(archiveInfo)?.firstOrNull()
+        val installedCert = signingCertificates(installedInfo)?.firstOrNull()
+        val archiveCert = signingCertificates(archiveInfo)?.firstOrNull()
         val installedDigest = installedCert?.let { certDigest(it.toByteArray()) }
         val archiveDigest = archiveCert?.let { certDigest(it.toByteArray()) }
         if (installedDigest == null || archiveDigest == null || installedDigest != archiveDigest) {
@@ -146,6 +149,14 @@ class UpdateRepository(context: Context) {
 
         DownloadResult.Success(out)
     }
+
+    @Suppress("DEPRECATION")
+    private fun signingCertificates(info: PackageInfo): Array<Signature>? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.signingInfo?.apkContentsSigners
+        } else {
+            info.signatures
+        }
 
     private fun sha256Hex(file: File): String? = runCatching {
         val md = MessageDigest.getInstance("SHA-256")
