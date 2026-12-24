@@ -19,25 +19,55 @@ data class Desa(
     val fullLabel: String get() = "$name, Kec. $kecamatan, $kabupaten"
 }
 
+/**
+ * Villages plus their precomputed search keys, built once when the index
+ * loads. [nameKeys] and [pathKeys] are parallel to [villages]. Searching
+ * then only does `startsWith`/`contains` over ready strings — the previous
+ * implementation rebuilt these keys (including fresh Regex compilation in
+ * normalization) for all ~80k villages on every keystroke, on the UI thread.
+ */
+class DesaIndex(
+    val villages: List<Desa>,
+    val nameKeys: List<String>,
+    val pathKeys: List<String>
+) {
+    init {
+        require(nameKeys.size == villages.size && pathKeys.size == villages.size) {
+            "DesaIndex keys must be parallel to villages"
+        }
+    }
+
+    companion object {
+        fun build(villages: List<Desa>): DesaIndex = DesaIndex(
+            villages = villages,
+            nameKeys = villages.map { RegionSearch.nameKey(it.name) },
+            pathKeys = villages.map {
+                RegionSearch.normalize("${it.name} ${it.kecamatan} ${it.kabupaten}")
+            }
+        )
+    }
+}
+
 object DesaSearch {
 
-    fun search(villages: List<Desa>, query: String, limit: Int = 60): List<Desa> {
+    fun search(index: DesaIndex, query: String, limit: Int = 60): List<Desa> {
         val q = RegionSearch.normalize(query)
-        if (q.isEmpty()) return villages.take(limit)
+        if (q.isEmpty()) return index.villages.take(limit)
         val qKey = RegionSearch.nameKey(query)
         val qTokens = q.split(" ").filter { it.isNotEmpty() }
 
-        fun score(d: Desa): Int? {
-            val key = RegionSearch.nameKey(d.name)
+        fun score(i: Int): Int? {
+            val key = index.nameKeys[i]
             if (key.startsWith(qKey)) return 0
             if (key.contains(qKey)) return 1
             // Token match across the full path ("sukamaju kuningan").
-            val path = RegionSearch.normalize("${d.name} ${d.kecamatan} ${d.kabupaten}")
-            if (qTokens.all { path.contains(it) }) return 2
+            if (qTokens.all { index.pathKeys[i].contains(it) }) return 2
             return null
         }
 
-        return villages.mapNotNull { d -> score(d)?.let { it to d } }
+        return index.villages.indices.mapNotNull { i ->
+            score(i)?.let { it to index.villages[i] }
+        }
             .sortedWith(
                 compareBy<Pair<Int, Desa>> { it.first }
                     .thenBy { it.second.name }

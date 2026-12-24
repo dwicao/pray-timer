@@ -1,6 +1,7 @@
 package id.praytimer.app
 
 import id.praytimer.app.domain.Desa
+import id.praytimer.app.domain.DesaIndex
 import id.praytimer.app.domain.DesaSearch
 import id.praytimer.app.domain.Hijri
 import id.praytimer.app.domain.HijriCalendar
@@ -77,14 +78,15 @@ class KalenderDesaTest {
 
     @Test
     fun desaSearchDisambiguatesByPath() {
-        val results = DesaSearch.search(villages, "sukamaju")
+        val index = DesaIndex.build(villages)
+        val results = DesaSearch.search(index, "sukamaju")
         assertEquals(2, results.size)
         assertEquals(setOf("Kuningan", "Bandung"), results.map { it.kabupaten }.toSet())
 
-        val narrowed = DesaSearch.search(villages, "sukamaju kuningan")
+        val narrowed = DesaSearch.search(index, "sukamaju kuningan")
         assertEquals(listOf("Kuningan"), narrowed.map { it.kabupaten })
 
-        val byDistrict = DesaSearch.search(villages, "cilimus")
+        val byDistrict = DesaSearch.search(index, "cilimus")
         assertTrue(byDistrict.any { it.kabupaten == "Kuningan" })
     }
 }

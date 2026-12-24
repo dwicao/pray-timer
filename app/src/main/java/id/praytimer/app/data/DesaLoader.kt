@@ -2,6 +2,7 @@ package id.praytimer.app.data
 
 import android.content.Context
 import id.praytimer.app.domain.Desa
+import id.praytimer.app.domain.DesaIndex
 import id.praytimer.app.domain.Region
 
 /**
@@ -23,16 +24,18 @@ import id.praytimer.app.domain.Region
 object DesaLoader {
 
     @Volatile
-    private var cached: List<Desa>? = null
+    private var cached: DesaIndex? = null
 
-    fun load(context: Context, regions: List<Region>): List<Desa> {
+    fun load(context: Context, regions: List<Region>): DesaIndex {
         cached?.let { return it }
         synchronized(this) {
             cached?.let { return it }
             val text = context.assets.open("desa.json").bufferedReader().use { it.readText() }
-            val villages = DesaIndexParser.parse(text, regions)
-            cached = villages
-            return villages
+            // Building the search index here (IO, once) keeps every
+            // keystroke on the already-normalized keys.
+            val index = DesaIndex.build(DesaIndexParser.parse(text, regions))
+            cached = index
+            return index
         }
     }
 }

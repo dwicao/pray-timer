@@ -1,7 +1,11 @@
 package id.praytimer.app
 
 import id.praytimer.app.data.DesaIndexParser
+import id.praytimer.app.domain.Desa
+import id.praytimer.app.domain.DesaIndex
+import id.praytimer.app.domain.DesaSearch
 import id.praytimer.app.domain.Region
+import id.praytimer.app.domain.RegionSearch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -75,5 +79,59 @@ class DesaIndexTest {
         assertEquals(1, villages.size)
         assertEquals("Kec A", villages[0].kecamatan)
         assertEquals("Kab B", villages[0].kabupaten)
+    }
+
+    /**
+     * Reference implementation of the pre-index search (keys rebuilt per
+     * village per call), used as the parity oracle for [DesaSearch].
+     */
+    private fun legacySearch(villages: List<Desa>, query: String, limit: Int = 60): List<Desa> {
+        val q = RegionSearch.normalize(query)
+        if (q.isEmpty()) return villages.take(limit)
+        val qKey = RegionSearch.nameKey(query)
+        val qTokens = q.split(" ").filter { it.isNotEmpty() }
+
+        fun score(d: Desa): Int? {
+            val key = RegionSearch.nameKey(d.name)
+            if (key.startsWith(qKey)) return 0
+            if (key.contains(qKey)) return 1
+            val path = RegionSearch.normalize("${d.name} ${d.kecamatan} ${d.kabupaten}")
+            if (qTokens.all { path.contains(it) }) return 2
+            return null
+        }
+
+        return villages.mapNotNull { d -> score(d)?.let { it to d } }
+            .sortedWith(
+                compareBy<Pair<Int, Desa>> { it.first }
+                    .thenBy { it.second.name }
+                    .thenBy { it.second.kecamatan }
+                    .thenBy { it.second.kabupaten }
+            )
+            .take(limit)
+            .map { it.second }
+    }
+
+    @Test
+    fun indexedSearchMatchesLegacyOnRealAsset() {
+        val villages = DesaIndexParser.parse(bundledText(), fakeRegions())
+        val index = DesaIndex.build(villages)
+        assertEquals(villages.size, index.nameKeys.size)
+        assertEquals(villages.size, index.pathKeys.size)
+        for (query in listOf("sukamaju", "sukamaju kuningan", "teluk dalam", "zzz", "")) {
+            val expected = legacySearch(villages, query).map { it.fullLabel }
+            val actual = DesaSearch.search(index, query).map { it.fullLabel }
+            assertEquals("query='$query'", expected, actual)
+        }
+    }
+
+    @Test
+    fun normalizeMatchesPreviousRegexSemantics() {
+        assertEquals("KOTA ADM JAKARTA", RegionSearch.normalize("Kota Adm. Jakarta"))
+        assertEquals("SUKAMAJU KUNINGAN", RegionSearch.normalize("  sukAmaju-kuningan  "))
+        assertEquals("D I YOGYAKARTA", RegionSearch.normalize("D.I. Yogyakarta"))
+        assertEquals("A B C", RegionSearch.normalize("A  B\tC"))
+        assertEquals("", RegionSearch.normalize(""))
+        assertEquals("", RegionSearch.normalize("   "))
+        assertEquals("SUKAMAJU 2024", RegionSearch.normalize("Sukamaju—2024"))
     }
 }

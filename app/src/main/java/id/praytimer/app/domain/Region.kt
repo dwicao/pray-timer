@@ -28,10 +28,28 @@ object RegionSearch {
 
     private val typeTokens = setOf("KABUPATEN", "KAB", "KOTA", "ADM")
 
-    fun normalize(text: String): String = text.uppercase()
-        .replace(Regex("[^A-Z0-9 ]"), " ")
-        .replace(Regex("\\s+"), " ")
-        .trim()
+    /**
+     * Uppercase, keep only [A-Z0-9], collapse other runs to single spaces,
+     * trim. Implemented as a char loop (no Regex construction): this runs
+     * over region/village names in search paths and must stay allocation-
+     * and compile-free per call. Equivalent to the previous regex version
+     * for ASCII place names.
+     */
+    fun normalize(text: String): String {
+        val sb = StringBuilder(text.length)
+        var pendingSpace = false
+        for (raw in text) {
+            val c = raw.uppercaseChar()
+            if (c in 'A'..'Z' || c in '0'..'9') {
+                if (pendingSpace && sb.isNotEmpty()) sb.append(' ')
+                pendingSpace = false
+                sb.append(c)
+            } else {
+                pendingSpace = true
+            }
+        }
+        return sb.toString()
+    }
 
     /** Name without the Kabupaten/Kota prefix, for tolerant matching. */
     fun nameKey(name: String): String =
